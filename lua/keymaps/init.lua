@@ -13,6 +13,7 @@ map("n", "<A-j>", "<cmd>move .+1<CR>", { desc = "Move Up the Line" })
 map("x", "<A-j>", ":move '>+1<CR>gv", { silent = true, desc = "Move Up the Block" })
 map("n", "<A-k>", "<cmd>move .-2<CR>", { desc = "Move Down the Line" })
 map("x", "<A-k>", ":move '<-2<CR>gv", { silent = true, desc = "Move Down the Block" })
+map("n", "<A-e>", ":e %:h/", { desc = "Edit Relative File" })
 map("x", "<C-h>", function()
   local api = vim.api
   local fn = vim.fn
