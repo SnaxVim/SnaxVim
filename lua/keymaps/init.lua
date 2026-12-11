@@ -13,8 +13,19 @@ map("n", "<A-j>", "<cmd>move .+1<CR>", { desc = "Move Up the Line" })
 map("x", "<A-j>", ":move '>+1<CR>gv", { silent = true, desc = "Move Up the Block" })
 map("n", "<A-k>", "<cmd>move .-2<CR>", { desc = "Move Down the Line" })
 map("x", "<A-k>", ":move '<-2<CR>gv", { silent = true, desc = "Move Down the Block" })
-map("n", "<A-a>", "ggVG", { desc = "Select All" })
 map("x", "<C-h>", 'y:%s/<C-r>"/', { desc = "Replace Selection" })
+map({ "n", "x" }, "<A-a>", function()
+  local fn = vim.fn
+  local view = fn.winsaveview()
+  vim.cmd.normal({ vim.keycode("<Esc>ggVG"), bang = true })
+  vim.api.nvim_create_autocmd("ModeChanged", {
+    once = true,
+    pattern = "*:[^vV\x16sS\x13]*",
+    callback = function()
+      fn.winrestview(view)
+    end,
+  })
+end, { desc = "Select All" })
 
 -- window
 map("n", "<C-h>", "<C-w>h", { desc = "Window Switch Left" })
