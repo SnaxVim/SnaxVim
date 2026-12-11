@@ -31,8 +31,7 @@ map("n", "<C-n>", "<cmd>enew<CR>", { desc = "Buffer New" })
 map({ "n", "x" }, "<C-s>", function()
   local api = vim.api
   if api.nvim_buf_get_name(0) == "" then
-    local keys = api.nvim_replace_termcodes("<Esc>:w ", true, false, true)
-    api.nvim_feedkeys(keys, "n", false)
+    api.nvim_feedkeys(vim.keycode("<Esc>:w "), "n", false)
   else
     vim.cmd.update()
   end
