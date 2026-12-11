@@ -13,7 +13,17 @@ map("n", "<A-j>", "<cmd>move .+1<CR>", { desc = "Move Up the Line" })
 map("x", "<A-j>", ":move '>+1<CR>gv", { silent = true, desc = "Move Up the Block" })
 map("n", "<A-k>", "<cmd>move .-2<CR>", { desc = "Move Down the Line" })
 map("x", "<A-k>", ":move '<-2<CR>gv", { silent = true, desc = "Move Down the Block" })
-map("x", "<C-h>", 'y:%s/<C-r>"/', { desc = "Replace Selection" })
+map("x", "<C-h>", function()
+  local api = vim.api
+  local fn = vim.fn
+  local text = vim
+    .iter(fn.getregion(fn.getpos("v"), fn.getpos("."), { type = api.nvim_get_mode().mode }))
+    :map(function(l)
+      return (l:gsub("[/\\]", "\\%0"))
+    end)
+    :join("\\n")
+  api.nvim_feedkeys(vim.keycode("<Esc>") .. ":%s/\\V" .. text .. "/", "n", false)
+end, { desc = "Replace Selection" })
 map({ "n", "x" }, "<A-a>", function()
   local fn = vim.fn
   local view = fn.winsaveview()
