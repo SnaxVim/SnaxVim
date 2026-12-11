@@ -118,7 +118,7 @@ end
 ---@return string
 local function missing_tools_prompt(packages)
   local display_limit = 5
-  local body = table.concat(iter(packages):take(display_limit):totable(), ", ")
+  local body = iter(packages):take(display_limit):join(", ")
   local suffix = #packages > display_limit and string.format(", … (+%d more)", #packages - display_limit) or ""
 
   return "Missing tools: " .. body .. suffix
