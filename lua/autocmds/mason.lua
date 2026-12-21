@@ -26,55 +26,32 @@ local function build_mason_pkg_maps(all_pkg_specs)
   end)
 end
 
----@class PkgLists
----@field lsps string[]
----@field daps string[]
----@field linters string[]
----@field formatters string[]
-
---- Extract mason package names from current plugin configurations
----@param lspconfig_to_pkg table<string, string>
----@param bin_to_pkg table<string, string>
+--- Resolve declared tool identifiers into a deduplicated list of missing mason packages
+---@param pkg_maps { lspconfig: table<string, string>, bin: table<string, string> }
 ---@param lsp_enabled string[]
 ---@param dap_pkgs string[]
 ---@param linter_cmds string[]
 ---@param formatter_cmds string[]
----@return PkgLists
-local function extract_pkgname_lists(lspconfig_to_pkg, bin_to_pkg, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds)
-  return {
-    lsps = iter(lsp_enabled)
-      :map(function(lspcfg_name)
-        return lspconfig_to_pkg[lspcfg_name]
-      end)
-      :totable(),
-    daps = dap_pkgs,
-    linters = iter(linter_cmds)
-      :map(function(cmd)
-        return bin_to_pkg[cmd]
-      end)
-      :totable(),
-    formatters = iter(formatter_cmds)
-      :map(function(bin)
-        return bin_to_pkg[bin]
-      end)
-      :totable(),
-  }
-end
-
---- Resolve declared package names into a flattened, deduplicated list of missing packages
----@param pkglists PkgLists
 ---@param is_missing fun(pkg: string): boolean
 ---@return string[]
-local function resolve_missing_pkgnames(pkglists, is_missing)
-  return tbl_keys(
-    iter({ pkglists.lsps, pkglists.daps, pkglists.linters, pkglists.formatters })
-      :flatten()
-      :filter(is_missing)
-      :fold({}, function(acc, pkg)
-        acc[pkg] = true
-        return acc
-      end)
-  )
+local function resolve_missing_pkgnames(pkg_maps, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds, is_missing)
+  local function bin_to_pkg(bin)
+    return pkg_maps.bin[bin]
+  end
+
+  return tbl_keys(iter({
+    iter(lsp_enabled):map(function(lspcfg_name)
+      return pkg_maps.lspconfig[lspcfg_name]
+    end),
+    iter(dap_pkgs),
+    iter(linter_cmds):map(bin_to_pkg),
+    iter(formatter_cmds):map(bin_to_pkg),
+  }):fold({}, function(acc, pkg_iter)
+    return pkg_iter:filter(is_missing):fold(acc, function(inner_acc, pkg)
+      inner_acc[pkg] = true
+      return inner_acc
+    end)
+  end))
 end
 
 --- Return a single-line prompt listing missing tools
@@ -142,9 +119,7 @@ api.nvim_create_autocmd("FileType", {
 
       if ok_all_pkg_specs then
         local pkg_maps = build_mason_pkg_maps(all_pkg_specs)
-        local pkglists =
-          extract_pkgname_lists(pkg_maps.lspconfig, pkg_maps.bin, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds)
-        local pkgs = resolve_missing_pkgnames(pkglists, is_missing)
+        local pkgs = resolve_missing_pkgnames(pkg_maps, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds, is_missing)
 
         if not vim.tbl_isempty(pkgs) then
           vim.ui.select({ true, false }, {
