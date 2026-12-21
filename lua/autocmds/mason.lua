@@ -116,29 +116,30 @@ api.nvim_create_autocmd("FileType", {
 
     pcall(registry.refresh, function()
       local ok_all_pkg_specs, all_pkg_specs = pcall(registry.get_all_package_specs)
+      if not ok_all_pkg_specs or type(all_pkg_specs) ~= "table" then
+        vim.notify("Failed to load package metadata from mason-registry.", vim.log.levels.WARN)
+        return
+      end
 
-      if ok_all_pkg_specs then
-        local pkg_maps = build_mason_pkg_maps(all_pkg_specs)
-        local pkgs = resolve_missing_pkgnames(pkg_maps, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds, is_missing)
+      local pkg_maps = build_mason_pkg_maps(all_pkg_specs)
+      local pkgs = resolve_missing_pkgnames(pkg_maps, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds, is_missing)
+      if vim.tbl_isempty(pkgs) then
+        return
+      end
 
-        if not vim.tbl_isempty(pkgs) then
-          vim.ui.select({ true, false }, {
-            prompt = missing_tools_prompt(pkgs),
-            format_item = function(item)
-              return item and "Install" or "Skip"
-            end,
-          }, function(choice)
-            local get_package = registry.get_package
-            if choice and type(get_package) == "function" then
-              iter(pkgs):map(get_package):each(function(pkg)
-                pkg:install()
-              end)
-            end
+      vim.ui.select({ true, false }, {
+        prompt = missing_tools_prompt(pkgs),
+        format_item = function(item)
+          return item and "Install" or "Skip"
+        end,
+      }, function(choice)
+        local get_package = registry.get_package
+        if choice and type(get_package) == "function" then
+          iter(pkgs):map(get_package):each(function(pkg)
+            pkg:install()
           end)
         end
-      else
-        vim.notify("Failed to load package metadata from mason-registry.", vim.log.levels.WARN)
-      end
+      end)
     end)
   end,
 })
