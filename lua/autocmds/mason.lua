@@ -3,36 +3,27 @@ local iter = vim.iter
 local tbl_get = vim.tbl_get
 local tbl_keys = vim.tbl_keys
 
---- Build a lookup table from nvim-lspconfig names to mason package names
+--- Build lookup tables from nvim-lspconfig names and binary names to mason package names
 ---@param all_pkg_specs RegistryPackageSpec[]
----@return table<string, string>
-local function build_lspconfig_to_mason_pkg(all_pkg_specs)
-  return iter(all_pkg_specs)
-    :filter(function(pkg_spec)
-      return tbl_get(pkg_spec, "neovim") ~= nil
-        and type(pkg_spec.neovim.lspconfig) == "string"
-        and type(pkg_spec.name) == "string"
-    end)
-    :fold({}, function(acc, pkg_spec)
-      acc[pkg_spec.neovim.lspconfig] = pkg_spec.name
-      return acc
-    end)
-end
+---@return { lspconfig: table<string, string>, bin: table<string, string> }
+local function build_mason_pkg_maps(all_pkg_specs)
+  return iter(all_pkg_specs):fold({ lspconfig = {}, bin = {} }, function(acc, pkg_spec)
+    local name = tbl_get(pkg_spec, "name")
+    if type(name) == "string" then
+      local lspconfig = tbl_get(pkg_spec, "neovim", "lspconfig")
+      if type(lspconfig) == "string" then
+        acc.lspconfig[lspconfig] = name
+      end
 
---- Build a lookup table from binary names to mason package names
----@param all_pkg_specs RegistryPackageSpec[]
----@return table<string, string>
-local function build_bin_to_mason_pkg(all_pkg_specs)
-  return iter(all_pkg_specs)
-    :filter(function(pkg_spec)
-      return type(pkg_spec.bin) == "table" and type(pkg_spec.name) == "string"
-    end)
-    :fold({}, function(acc, pkg_spec)
-      iter(tbl_keys(pkg_spec.bin)):each(function(bin)
-        acc[bin] = pkg_spec.name
-      end)
-      return acc
-    end)
+      local bin_tbl = tbl_get(pkg_spec, "bin")
+      if type(bin_tbl) == "table" then
+        iter(tbl_keys(bin_tbl)):each(function(bin)
+          acc.bin[bin] = name
+        end)
+      end
+    end
+    return acc
+  end)
 end
 
 ---@class PkgLists
@@ -150,11 +141,9 @@ api.nvim_create_autocmd("FileType", {
       local ok_all_pkg_specs, all_pkg_specs = pcall(registry.get_all_package_specs)
 
       if ok_all_pkg_specs then
-        local lspconfig_to_pkg = build_lspconfig_to_mason_pkg(all_pkg_specs)
-        local bin_to_pkg = build_bin_to_mason_pkg(all_pkg_specs)
-
+        local pkg_maps = build_mason_pkg_maps(all_pkg_specs)
         local pkglists =
-          extract_pkgname_lists(lspconfig_to_pkg, bin_to_pkg, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds)
+          extract_pkgname_lists(pkg_maps.lspconfig, pkg_maps.bin, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds)
         local pkgs = resolve_missing_pkgnames(pkglists, is_missing)
 
         if not vim.tbl_isempty(pkgs) then
