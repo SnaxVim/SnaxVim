@@ -35,17 +35,6 @@ local function build_bin_to_mason_pkg(all_pkg_specs)
     end)
 end
 
---- Safely require a module and return nil if unavailable
----@param modname string
----@return table?
-local function safe_require(modname)
-  local ok, module = pcall(require, modname)
-  if ok then
-    return module
-  end
-  return nil
-end
-
 ---@class PkgLists
 ---@field lsps string[]
 ---@field daps string[]
@@ -55,38 +44,29 @@ end
 --- Extract mason package names from current plugin configurations
 ---@param lspconfig_to_pkg table<string, string>
 ---@param bin_to_pkg table<string, string>
----@param ok_lspconfig boolean
----@param dapcfg table?
----@param lint table?
----@param conform table?
+---@param lsp_enabled string[]
+---@param dap_pkgs string[]
+---@param linter_cmds string[]
+---@param formatter_cmds string[]
 ---@return PkgLists
-local function extract_pkgname_lists(lspconfig_to_pkg, bin_to_pkg, ok_lspconfig, dapcfg, lint, conform)
+local function extract_pkgname_lists(lspconfig_to_pkg, bin_to_pkg, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds)
   return {
-    lsps = ok_lspconfig and iter(tbl_keys(vim.lsp._enabled_configs))
+    lsps = iter(lsp_enabled)
       :map(function(lspcfg_name)
         return lspconfig_to_pkg[lspcfg_name]
       end)
-      :totable() or {},
-    daps = dapcfg and dapcfg.adapters or {},
-    linters = lint and iter(vim.tbl_values(lint.linters_by_ft))
-      :flatten()
-      :filter(function(lnt)
-        return tbl_get(lint, "linters") ~= nil and type(lint.linters[lnt]) == "table"
+      :totable(),
+    daps = dap_pkgs,
+    linters = iter(linter_cmds)
+      :map(function(cmd)
+        return bin_to_pkg[cmd]
       end)
-      :map(function(lnt)
-        local cmd = lint.linters[lnt].cmd
-        local cmd_fn = type(cmd) == "function" and cmd() or cmd
-        return bin_to_pkg[cmd_fn]
+      :totable(),
+    formatters = iter(formatter_cmds)
+      :map(function(bin)
+        return bin_to_pkg[bin]
       end)
-      :totable() or {},
-    formatters = (conform and type(conform.list_all_formatters) == "function")
-        and iter(conform.list_all_formatters() or {})
-          :map(function(fmt)
-            return { bin_to_pkg[fmt.name], bin_to_pkg[fmt.command] }
-          end)
-          :flatten()
-          :totable()
-      or {},
+      :totable(),
   }
 end
 
@@ -122,6 +102,40 @@ api.nvim_create_autocmd("FileType", {
   once = true,
   pattern = "mason",
   callback = function()
+    local ok_lspconfig, _ = pcall(require, "lspconfig")
+    local lsp_enabled = ok_lspconfig and tbl_keys(vim.lsp._enabled_configs or {}) or {}
+
+    local ok_dap, dapcfg = pcall(require, "configs.nvim-dap")
+    local dap_pkgs = (ok_dap and type(dapcfg) == "table" and type(dapcfg.adapters) == "table") and dapcfg.adapters or {}
+
+    local ok_lint, lint = pcall(require, "lint")
+    local is_lint_tbl = ok_lint and type(lint) == "table"
+    local linters_by_ft = (is_lint_tbl and type(lint.linters_by_ft) == "table") and lint.linters_by_ft or nil
+    local linters = (is_lint_tbl and type(lint.linters) == "table") and lint.linters or nil
+    local linter_cmds = (linters_by_ft and linters)
+        and iter(vim.tbl_values(linters_by_ft))
+          :flatten()
+          :map(function(lnt)
+            local cmd = tbl_get(linters, lnt, "cmd")
+            return type(cmd) == "function" and cmd() or cmd
+          end)
+          :totable()
+      or {}
+
+    local ok_conform, conform = pcall(require, "conform")
+    local is_conform_tbl = ok_conform and type(conform) == "table"
+    local list_all_formatters = (is_conform_tbl and type(conform.list_all_formatters) == "function")
+        and conform.list_all_formatters
+      or nil
+    local formatter_cmds = list_all_formatters
+        and iter(list_all_formatters() or {})
+          :map(function(fmt)
+            return type(fmt) == "table" and { tbl_get(fmt, "name"), tbl_get(fmt, "command") } or {}
+          end)
+          :flatten()
+          :totable()
+      or {}
+
     local registry = require("mason-registry")
     local has_package = type(registry.has_package) == "function" and registry.has_package or nil
     local is_installed = type(registry.is_installed) == "function" and registry.is_installed or nil
@@ -139,12 +153,8 @@ api.nvim_create_autocmd("FileType", {
         local lspconfig_to_pkg = build_lspconfig_to_mason_pkg(all_pkg_specs)
         local bin_to_pkg = build_bin_to_mason_pkg(all_pkg_specs)
 
-        local ok_lspconfig, _ = pcall(require, "lspconfig")
-        local dapcfg = safe_require("configs.nvim-dap")
-        local lint = safe_require("lint")
-        local conform = safe_require("conform")
-
-        local pkglists = extract_pkgname_lists(lspconfig_to_pkg, bin_to_pkg, ok_lspconfig, dapcfg, lint, conform)
+        local pkglists =
+          extract_pkgname_lists(lspconfig_to_pkg, bin_to_pkg, lsp_enabled, dap_pkgs, linter_cmds, formatter_cmds)
         local pkgs = resolve_missing_pkgnames(pkglists, is_missing)
 
         if not vim.tbl_isempty(pkgs) then
