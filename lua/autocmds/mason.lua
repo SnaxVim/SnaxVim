@@ -90,27 +90,20 @@ local function extract_pkgname_lists(lspconfig_to_pkg, bin_to_pkg, ok_lspconfig,
   }
 end
 
---- Resolve declared package names into a flattened, deduplicated list of packages not yet available in the system
+--- Resolve declared package names into a flattened, deduplicated list of missing packages
 ---@param pkglists PkgLists
----@param registry table
+---@param is_missing fun(pkg: string): boolean
 ---@return string[]
-local function resolve_missing_pkgnames(pkglists, registry)
-  local has_package = registry.has_package
-  local is_installed = registry.is_installed
-
-  if type(has_package) == "function" and type(is_installed) == "function" then
-    return tbl_keys(iter({ pkglists.lsps, pkglists.daps, pkglists.linters, pkglists.formatters })
+local function resolve_missing_pkgnames(pkglists, is_missing)
+  return tbl_keys(
+    iter({ pkglists.lsps, pkglists.daps, pkglists.linters, pkglists.formatters })
       :flatten()
-      :filter(function(pkg)
-        return has_package(pkg) and not is_installed(pkg) and vim.fn.executable(pkg) == 0
-      end)
+      :filter(is_missing)
       :fold({}, function(acc, pkg)
         acc[pkg] = true
         return acc
-      end))
-  end
-
-  return {}
+      end)
+  )
 end
 
 --- Return a single-line prompt listing missing tools
@@ -130,6 +123,14 @@ api.nvim_create_autocmd("FileType", {
   pattern = "mason",
   callback = function()
     local registry = require("mason-registry")
+    local has_package = type(registry.has_package) == "function" and registry.has_package or nil
+    local is_installed = type(registry.is_installed) == "function" and registry.is_installed or nil
+    local function is_missing(pkg)
+      if has_package and is_installed then
+        return has_package(pkg) and not is_installed(pkg) and vim.fn.executable(pkg) == 0
+      end
+      return false
+    end
 
     pcall(registry.refresh, function()
       local ok_all_pkg_specs, all_pkg_specs = pcall(registry.get_all_package_specs)
@@ -144,7 +145,7 @@ api.nvim_create_autocmd("FileType", {
         local conform = safe_require("conform")
 
         local pkglists = extract_pkgname_lists(lspconfig_to_pkg, bin_to_pkg, ok_lspconfig, dapcfg, lint, conform)
-        local pkgs = resolve_missing_pkgnames(pkglists, registry)
+        local pkgs = resolve_missing_pkgnames(pkglists, is_missing)
 
         if not vim.tbl_isempty(pkgs) then
           vim.ui.select({ true, false }, {
